@@ -1,0 +1,7 @@
+{
+  "app_name": "Phim Tho",
+  "package_name": "phimtho",
+  "bin_name": "phimtho",
+  "version": "0.1.7",
+  "description": "Film-look camera for the CardputerZero"
+}

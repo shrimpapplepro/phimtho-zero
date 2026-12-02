@@ -1,0 +1,9 @@
+Phim Thô Zero contains work by others, all used under the MIT licence in LICENSE:
+
+- App skeleton: CardputerZero/Template, Copyright (c) 2026 M5Stack CardputerZero Community
+  https://github.com/CardputerZero/Template
+- Camera services in src/camera/services/: CardputerZero/Camera,
+  Copyright (c) 2026 M5Stack Technology CO LTD. Changes are marked "Phim Thô Zero".
+  https://github.com/CardputerZero/Camera
+
+Fonts and icons have their own licences: see assets/fonts/LICENSE.txt.

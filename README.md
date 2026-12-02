@@ -107,4 +107,3 @@ leave it alone. To add a new one, list it in `src/photo/looks.cpp`. The built-in
 Code and looks are under the [MIT licence](LICENSE). The looks were made for this app; the names only
 hint at a mood, and none is a film maker's or camera maker's profile.
 
-Not affiliated with M5Stack.

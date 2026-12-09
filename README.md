@@ -3,7 +3,7 @@
 A film-look camera for the [M5Stack CardputerZero](https://github.com/CardputerZero). You see the
 look live in the viewfinder, press Space, and get a finished JPEG: no editing afterwards.
 
-It is the pocket sibling of Phim Thô ("raw film" in Vietnamese), an iOS RAW camera.
+It is the pocket sibling of Phim Thô ("raw film" in Vietnamese), an iOS RAW camera(currently in private beta)
 
 ## What it does
 

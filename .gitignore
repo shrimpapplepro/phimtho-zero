@@ -150,6 +150,7 @@ temp/
 TODO
 /dev/
 /config/camera.state
+/config/update.state
 
 # Personal build host
 /tools/build.env

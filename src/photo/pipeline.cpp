@@ -4,6 +4,9 @@
 
 #include <jpeglib.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -131,9 +134,11 @@ bool write_jpeg(const std::string& path, const RgbImage& img, int quality, const
     }
     jpeg_finish_compress(&cinfo);
     jpeg_destroy_compress(&cinfo);
-    const bool flushed = std::fflush(file) == 0;
-    std::fclose(file);
-    if (!flushed) {
+    // On the card before it counts as saved: without the fsync a power cut in the next half
+    // minute leaves an empty file.
+    bool written = std::fflush(file) == 0 && ::fsync(::fileno(file)) == 0;
+    written = std::fclose(file) == 0 && written;
+    if (!written) {
         fs::remove(temp, ec);
         set_error(error, "write failed (disk full?)");
         return false;
@@ -141,7 +146,14 @@ bool write_jpeg(const std::string& path, const RgbImage& img, int quality, const
     fs::rename(temp, path, ec);
     if (ec) {
         set_error(error, "rename failed: " + ec.message());
+        std::error_code ignored;
+        fs::remove(temp, ignored);
         return false;
+    }
+    const int dir = ::open(fs::path(path).parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir >= 0) {
+        ::fsync(dir);  // and its name
+        ::close(dir);
     }
     return true;
 }

@@ -43,6 +43,8 @@ public:
 
     bool ready() const;
     std::string status() const;
+    /// No picture is coming and the camera is being started again (see watch()).
+    bool stalled() const { return stalled_; }
 
     /// The newest viewfinder frame with the look applied (RGB565), if there is one.
     bool consume_preview(std::vector<uint16_t>& pixels, int& width, int& height);
@@ -81,18 +83,26 @@ public:
     /// True once per shot, when the frame has been captured (the camera may move again).
     bool consume_exposed();
     std::string photo_dir() const;
+    bool storage_full() const;
 
 private:
     void rebuild_preview_table();
     void update_lift(const uint16_t* pixels, size_t count);
     void read_orientation();
     void load_settings();
-    void save_settings() const;
+    void settings_changed() { save_in_ms_ = 1000; }
+    void save_settings();
+    void watch(uint32_t delta_ms);
     bool develop(const service::camera_backend::StillFrame& frame);
 
     photo::LookLibrary looks_;
     std::string settings_path_;
+    uint32_t save_in_ms_{0};  // 0: nothing to save
     service::CameraService camera_;
+    bool started_{false};
+    bool stalled_{false};
+    uint32_t quiet_ms_{0};  // since the last live-view frame
+    uint32_t patience_ms_{0};
 
     size_t look_{0};
     std::map<std::string, int> strengths_;  // by look id; a look that is not here is at 100

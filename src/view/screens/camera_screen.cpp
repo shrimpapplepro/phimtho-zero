@@ -26,6 +26,11 @@ const lv_color_t kSelected = lv_color_hex(0x24221F);
 
 const lv_font_t* font_or(const lv_font_t* f, const lv_font_t* fallback) { return f ? f : fallback; }
 
+// Setting a label redraws it, also when the text is the same.
+void set_text(lv_obj_t* label, const std::string& text) {
+    if (text != lv_label_get_text(label)) lv_label_set_text(label, text.c_str());
+}
+
 std::string ev_text(int thirds) {
     if (thirds == 0) return "0.0";
     char buf[16];
@@ -247,15 +252,15 @@ void CameraScreen::refresh_clock() {
     localtime_r(&now, &tm_now);
     char buf[16];
     std::strftime(buf, sizeof(buf), "%H:%M", &tm_now);
-    lv_label_set_text(clock_, buf);
+    set_text(clock_, buf);
 
     const auto status = platform::read_device_status();
     if (status.battery_present && status.battery_percent >= 0) {
         std::snprintf(buf, sizeof(buf), "%s%d%%", status.battery_charging ? "+" : "",
                       static_cast<int>(status.battery_percent));
-        lv_label_set_text(battery_, buf);
+        set_text(battery_, buf);
     } else {
-        lv_label_set_text(battery_, "");
+        set_text(battery_, "");
     }
     lv_obj_align(battery_, LV_ALIGN_TOP_RIGHT, -kPad + 2, 3);
 }
@@ -377,9 +382,17 @@ void CameraScreen::tick() {
         preview_dsc_.data = reinterpret_cast<const uint8_t*>(preview_pixels_.data());
         lv_image_set_src(viewfinder_, &preview_dsc_);
         lv_obj_invalidate(viewfinder_);
-        if (!lv_obj_has_flag(placeholder_, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(placeholder_, LV_OBJ_FLAG_HIDDEN);
-    } else if (!camera_.ready() && !lv_obj_has_flag(placeholder_, LV_OBJ_FLAG_HIDDEN)) {
-        lv_label_set_text(placeholder_, camera_.status().c_str());
+        if (!lv_obj_has_flag(placeholder_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(placeholder_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(viewfinder_, LV_OBJ_FLAG_HIDDEN);
+        }
+    } else if (camera_.stalled() || !camera_.ready()) {
+        if (lv_obj_has_flag(placeholder_, LV_OBJ_FLAG_HIDDEN)) {  // no frozen picture
+            lv_obj_add_flag(viewfinder_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(placeholder_, LV_OBJ_FLAG_HIDDEN);
+        }
+        set_text(placeholder_, camera_.ready() ? "No picture from the camera.\nStarting it again..."
+                                               : camera_.status() + "\nTrying again...");
     }
 
     if (camera_.consume_exposed()) {
@@ -395,7 +408,7 @@ void CameraScreen::tick() {
             flash(std::string("Saved  \xC2\xB7  ") + camera_.look().name, 1400);
             break;
         case capture::ShotState::Failed:
-            flash("Capture failed", 2000);
+            flash(camera_.storage_full() ? "Not saved: no space left" : "Capture failed", 2500);
             break;
         default:
             break;

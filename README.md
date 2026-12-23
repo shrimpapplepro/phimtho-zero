@@ -30,6 +30,17 @@ sudo dpkg -i PhimTho_*_arm64.deb
 
 "Phim Tho" appears in the launcher.
 
+## Updates
+
+Once a day at most, the app looks at the CardputerZero store's public file list on GitHub and tells
+you when there is a newer version. That is the only time it goes online, and it sends nothing about
+you or your photos. To turn it off, put this in `~/.config/phimtho/phimtho.conf`:
+
+```ini
+[application]
+update_check=no
+```
+
 ## Keys
 
 | Camera | |

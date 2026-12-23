@@ -13,6 +13,7 @@
 #include "linux_input.h"
 #include "screenshot_service.h"
 #include "screen_manager.h"
+#include "store_update.h"
 #include "base_viewmodel.h"
 #include "camera_controller.h"
 #include "watermark.h"
@@ -25,6 +26,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -150,8 +152,22 @@ public:
         platform::clear_global_key_listener(global_key_listener, this);
     }
 
+    /// A note at the bottom until the next key; false when something else is there.
+    bool remind(const std::string& text) {
+        if (toast_->visible() || help_popup_->visible() || exit_key_pressed_ != 0) {
+            return false;
+        }
+        toast_->show(text, view::widgets::ToastTone::Default, 8000);
+        reminding_ = true;
+        return true;
+    }
+
 private:
     bool handle_key(uint32_t key, bool long_pressed) {
+        if (reminding_ && !long_pressed) {
+            reminding_ = false;
+            toast_->hide();
+        }
         if (key == platform::kKeyPrintScreen) {
             if (!long_pressed) {
                 const auto result = platform::screenshot::capture_active_screen();
@@ -259,6 +275,7 @@ private:
     std::unique_ptr<view::widgets::HelpPopup> help_popup_;
     uint32_t exit_key_pressed_{0};
     bool exit_armed_{false};
+    bool reminding_{false};
 };
 
 #if !USE_DESKTOP
@@ -308,6 +325,25 @@ void frame_push_cb(lv_event_t* event) {
     lv_display_add_event_cb(display, frame_push_cb, LV_EVENT_REFR_READY, nullptr);
 }
 
+// Which framebuffer the LCD is: with a monitor plugged in at boot, /dev/fb0 can be the monitor.
+// The launcher passes its own choice on; the image's udev rule and /proc/fb know it too.
+[[maybe_unused]] std::string lcd_framebuffer() {
+    if (const char* chosen = std::getenv("LV_LINUX_FBDEV_DEVICE"); chosen && *chosen) {
+        return chosen;
+    }
+    if (access("/dev/fb_lcd", F_OK) == 0) {
+        return "/dev/fb_lcd";
+    }
+    std::ifstream list("/proc/fb");  // "1 fb_st7789v"
+    std::string line;
+    while (std::getline(list, line)) {
+        if (line.find("st7789") != std::string::npos) {
+            return "/dev/fb" + std::to_string(std::atoi(line.c_str()));
+        }
+    }
+    return APP_FRAMEBUFFER_DEVICE;
+}
+
 lv_display_t* init_device_display() {
     lv_delay_set_cb(sleep_ms);
 #if APP_USE_DRM
@@ -329,12 +365,14 @@ lv_display_t* init_device_display() {
         return nullptr;
     }
 
-    if (lv_linux_fbdev_set_file(display, APP_FRAMEBUFFER_DEVICE) != LV_RESULT_OK) {
+    const std::string framebuffer = lcd_framebuffer();
+    LOG_INFO("screen: {}", framebuffer);
+    if (lv_linux_fbdev_set_file(display, framebuffer.c_str()) != LV_RESULT_OK) {
         lv_display_delete(display);
         return nullptr;
     }
 
-    enable_frame_push(display, APP_FRAMEBUFFER_DEVICE);
+    enable_frame_push(display, framebuffer.c_str());
     platform::init_key_input(display);
     return display;
 #endif
@@ -356,24 +394,20 @@ int Application::run() {
 
     viewmodel::BaseViewModel view_model;
     const std::string user_config_path = writable_config_path();
-    std::string loaded_config_path = APP_CONFIG_FILE;
-    if (user_config_path != APP_CONFIG_FILE) {
-        std::error_code filesystem_error;
-        if (std::filesystem::is_regular_file(user_config_path, filesystem_error)) {
-            loaded_config_path = user_config_path;
-        }
-    }
-
+    // The user's file goes on top of the packaged one, so it only needs the lines they change.
     ApplicationConfig config;
-    std::string config_error;
-    if (load_application_config(loaded_config_path, config, config_error)) {
-        view_model.set_dark_mode(config.dark_mode);
-        LOG_INFO("loaded config: {} (dark_mode={})",
-                 loaded_config_path,
-                 config.dark_mode ? "yes" : "no");
-    } else {
-        LOG_WARN("failed to load config {}: {}; using defaults", loaded_config_path, config_error);
+    for (const auto& path : {std::string(APP_CONFIG_FILE), user_config_path}) {
+        std::error_code filesystem_error;
+        std::string config_error;
+        if (!std::filesystem::is_regular_file(path, filesystem_error)) continue;
+        if (load_application_config(path, config, config_error)) {
+            LOG_INFO("loaded config: {}", path);
+        } else {
+            LOG_WARN("failed to load config {}: {}", path, config_error);
+        }
+        if (path == user_config_path) break;  // the same file in the simulator
     }
+    view_model.set_dark_mode(config.dark_mode);
 
 #if USE_DESKTOP
     DesktopSimulatorFrame simulator_frame(assets);
@@ -419,6 +453,13 @@ int Application::run() {
     ScreenManager screen_manager(view_model, assets, camera);
     screen_manager.start();
     ShortcutController shortcuts(view_model, assets, screen_manager);
+
+    StoreUpdate store_update({"Phim Thô", "phimtho", APP_VERSION,
+                              (std::filesystem::path(user_config_path).parent_path() / "update.state").string(),
+                              [&](const std::string& text) { return !camera.busy() && shortcuts.remind(text); }});
+    if (config.update_check) {
+        store_update.start();
+    }
 
     DarkModePersistence dark_mode_persistence{user_config_path, view_model.is_dark_mode()};
     auto* dark_mode_observer = lv_subject_add_observer(view_model.dark_mode_subject(),

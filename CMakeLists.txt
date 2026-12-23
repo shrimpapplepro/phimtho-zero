@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.31)
 
-project(phimtho VERSION 0.1.7 LANGUAGES C CXX)
+project(phimtho VERSION 0.1.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)  # libcamera 0.8 headers need C++20
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -629,6 +629,7 @@ target_include_directories(${PROJECT_NAME}_core
 target_compile_definitions(${PROJECT_NAME}_core
     PUBLIC
         APP_NAME="${APP_NAME}"
+        APP_VERSION="${PROJECT_VERSION}"
         APP_CONFIG_FILE="${APP_CONFIG_FILE}"
         APP_CMAKE_ASSETS_ROOT="${APP_ASSETS_ROOT}"
         APP_SOURCE_ASSETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/assets"

@@ -75,7 +75,7 @@ constexpr int64_t kStillMinFrameDurationUs   = 100;
 constexpr int64_t kStillMaxFrameDurationUs   = 1000000000;
 constexpr unsigned int kSensorRawBitDepth    = 10;
 constexpr int kStillJpegQuality              = 95;
-constexpr auto kStillCaptureTimeout          = std::chrono::seconds(30);
+constexpr auto kStillCaptureTimeout          = std::chrono::seconds(10);
 
 #if !USE_DESKTOP
 constexpr const char* kCameraDmaHeapPath = "/dev/dma_heap/default_cma_region";
@@ -1847,11 +1847,23 @@ struct LibcameraBackend::Impl {
   }
 
   void request_complete(libcamera::Request* request) {
-    if (!request || request->status() == libcamera::Request::RequestCancelled) {
+    if (!request) {
       return;
     }
 
     if (!streaming.load()) {
+      return;
+    }
+
+    if (request->status() == libcamera::Request::RequestCancelled) {
+      // Phim Thô Zero: not our own stop (that disconnects this first) but libcamera giving up,
+      // say because the sensor went quiet. No photo is coming: do not sit out the time-out.
+      // The live view is the CameraController's to restart.
+      if (stream_mode.load() == StreamMode::Still && !still_done) {
+        LOG_ERROR("Still capture cancelled by libcamera");
+        still_done = true;
+        finish_still_frame(false);
+      }
       return;
     }
 

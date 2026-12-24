@@ -28,7 +28,8 @@ public:
               app::AssetManager& assets);
 
     void build() override;
-    void show(model::AppPage page);
+    /// `note` goes to the bottom right.
+    void show(model::AppPage page, const char* note = "");
     void hide();
     bool visible() const;
 
@@ -50,6 +51,7 @@ private:
     lv_obj_t* title_{nullptr};
     lv_obj_t* page_badge_{nullptr};
     lv_obj_t* footer_{nullptr};
+    lv_obj_t* note_{nullptr};
     std::array<RowWidgets, 7> rows_{};
 };
 

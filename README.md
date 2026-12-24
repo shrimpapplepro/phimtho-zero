@@ -34,7 +34,8 @@ sudo dpkg -i PhimTho_*_arm64.deb
 
 Once a day at most, the app looks at the CardputerZero store's public file list on GitHub and tells
 you when there is a newer version. That is the only time it goes online, and it sends nothing about
-you or your photos. To turn it off, put this in `~/.config/phimtho/phimtho.conf`:
+you or your photos. Press `R` while the note shows and it never does that again (`R` later turns it
+back on). That is this line in `~/.config/phimtho/phimtho.conf`:
 
 ```ini
 [application]

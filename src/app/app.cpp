@@ -27,6 +27,7 @@
 #include <unistd.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -111,6 +112,17 @@ std::string writable_config_path() {
 #endif
 }
 
+bool save_option(const std::string& path, const std::string& key, bool value) {
+    std::string error;
+    const bool saved = save_application_option(path, key, value, error);
+    if (saved) {
+        LOG_INFO("saved config: {} ({}={})", path, key, value ? "yes" : "no");
+    } else {
+        LOG_WARN("failed to save config {}: {}", path, error);
+    }
+    return saved;
+}
+
 void persist_dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) {
     auto* persistence = static_cast<DarkModePersistence*>(lv_observer_get_user_data(observer));
     if (!persistence) {
@@ -122,16 +134,7 @@ void persist_dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) 
     }
     persistence->last_dark_mode = dark_mode;
 
-    ApplicationConfig config;
-    config.dark_mode = dark_mode;
-    std::string error;
-    if (save_application_config(persistence->config_path, config, error)) {
-        LOG_INFO("saved config: {} (dark_mode={})",
-                 persistence->config_path,
-                 config.dark_mode ? "yes" : "no");
-    } else {
-        LOG_WARN("failed to save config {}: {}", persistence->config_path, error);
-    }
+    save_option(persistence->config_path, "dark_mode", dark_mode);
 }
 
 class ShortcutController {
@@ -152,21 +155,49 @@ public:
         platform::clear_global_key_listener(global_key_listener, this);
     }
 
-    /// A note at the bottom until the next key; false when something else is there.
+    /// The reminder about a new version, until the next key; R answers it with "never again".
+    /// False when something else is there.
     bool remind(const std::string& text) {
         if (toast_->visible() || help_popup_->visible() || exit_key_pressed_ != 0) {
             return false;
         }
-        toast_->show(text, view::widgets::ToastTone::Default, 8000);
+        toast_->show_highlighted(text + "\n", "R", "  don't remind me again", view::widgets::ToastTone::Default, 10000);
         reminding_ = true;
         return true;
     }
 
+    /// Whether reminders are on, and what to call when R changes that (false: could not save it).
+    void set_reminders(bool on, std::function<bool(bool on)> changed) {
+        reminders_ = on;
+        reminders_changed_ = std::move(changed);
+    }
+
 private:
+    /// R: off while a reminder shows, on again at any time.
+    bool switch_reminders(bool shown) {
+        if (!reminders_changed_ || exit_key_pressed_ != 0 || (reminders_ && !shown)) {
+            return false;
+        }
+        reminders_ = !reminders_;
+        if (!reminders_changed_(reminders_)) {
+            toast_->show("Couldn't save that.\nIt only counts until you leave.", view::widgets::ToastTone::Error, 4000);
+        } else if (reminders_) {
+            toast_->show("Reminders about new versions are on");
+        } else {
+            toast_->show_highlighted("No more reminders. ", "R", " turns them back on.", view::widgets::ToastTone::Default,
+                                     4000);
+        }
+        return true;
+    }
+
     bool handle_key(uint32_t key, bool long_pressed) {
+        const bool reminder_shown = reminding_ && toast_->visible();
         if (reminding_ && !long_pressed) {
             reminding_ = false;
             toast_->hide();
+        }
+        if ((key == 'r' || key == 'R') && !long_pressed && !help_popup_->visible() && switch_reminders(reminder_shown)) {
+            return true;
         }
         if (key == platform::kKeyPrintScreen) {
             if (!long_pressed) {
@@ -197,7 +228,7 @@ private:
                     help_popup_->hide();
                 }
                 else {
-                    help_popup_->show(view_model_.current_page());
+                    help_popup_->show(view_model_.current_page(), reminders_ ? "" : "R  Turn update reminders on");
                 }
             }
             return true;
@@ -276,6 +307,8 @@ private:
     uint32_t exit_key_pressed_{0};
     bool exit_armed_{false};
     bool reminding_{false};
+    bool reminders_{true};
+    std::function<bool(bool on)> reminders_changed_;
 };
 
 #if !USE_DESKTOP
@@ -460,6 +493,12 @@ int Application::run() {
     if (config.update_check) {
         store_update.start();
     }
+    shortcuts.set_reminders(config.update_check, [&](bool on) {
+        if (on) {
+            store_update.start();
+        }
+        return save_option(user_config_path, "update_check", on);
+    });
 
     DarkModePersistence dark_mode_persistence{user_config_path, view_model.is_dark_mode()};
     auto* dark_mode_observer = lv_subject_add_observer(view_model.dark_mode_subject(),

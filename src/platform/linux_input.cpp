@@ -1,9 +1,11 @@
 #include "linux_input.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #if !USE_DESKTOP
 #include <cerrno>
@@ -23,13 +25,14 @@ namespace platform {
 namespace {
 
 std::array<lv_obj_t*, kNavKeyCount> nav_buttons{};
-uint32_t last_key = 0;
-bool last_key_pressed = false;
 bool nav_shortcut_mode = false;
-uint32_t pressed_key = 0;
-uint32_t press_started_at = 0;
-bool long_press_sent = false;
-bool pressed_key_consumed = false;
+// Every key that is down. Keys overlap when typing, so each has its own hold.
+struct HeldKey {
+    uint32_t key;
+    uint32_t since;
+    bool long_press_sent;
+};
+std::vector<HeldKey> held_keys;
 lv_timer_t* long_press_timer = nullptr;
 KeyReleaseListener key_release_listener = nullptr;
 void* key_release_listener_user_data = nullptr;
@@ -104,13 +107,11 @@ bool emit_global_key(uint32_t key, bool long_pressed) {
 }
 
 void long_press_timer_cb(lv_timer_t*) {
-    if (!pressed_key || long_press_sent || lv_tick_elaps(press_started_at) < kLongPressMs) {
-        return;
-    }
-
-    long_press_sent = true;
-    if (emit_global_key(pressed_key, true)) {
-        pressed_key_consumed = true;
+    for (auto& held : held_keys) {
+        if (!held.long_press_sent && lv_tick_elaps(held.since) >= kLongPressMs) {
+            held.long_press_sent = true;
+            emit_global_key(held.key, true);
+        }
     }
 }
 
@@ -125,30 +126,23 @@ void ensure_long_press_timer() {
 }
 
 void route_key_state(uint32_t key, bool pressed) {
-    const bool new_hold = pressed && (!last_key_pressed || pressed_key != key);
-    if (new_hold) {
-        pressed_key = key;
-        press_started_at = lv_tick_get();
-        long_press_sent = false;
-        pressed_key_consumed = emit_global_key(key, false);
+    const auto held = std::find_if(held_keys.begin(), held_keys.end(), [key](const HeldKey& h) { return h.key == key; });
+    if (pressed && held == held_keys.end()) {
+        held_keys.push_back({key, lv_tick_get(), false});
         ensure_long_press_timer();
-        if (!pressed_key_consumed) {
+        if (!emit_global_key(key, false)) {
             dispatch_nav_key(key);
         }
     }
-    else if (!pressed && last_key_pressed && pressed_key == key) {
+    else if (!pressed && held != held_keys.end()) {
+        held_keys.erase(held);
+        if (held_keys.empty() && long_press_timer) {
+            lv_timer_pause(long_press_timer);
+        }
         if (key_release_listener) {
             key_release_listener(key, describe_key(key), key_release_listener_user_data);
         }
-        pressed_key = 0;
-        pressed_key_consumed = false;
-        if (long_press_timer) {
-            lv_timer_pause(long_press_timer);
-        }
     }
-
-    last_key = key;
-    last_key_pressed = pressed;
 }
 
 void key_event_cb(lv_event_t* event) {

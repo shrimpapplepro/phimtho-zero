@@ -126,6 +126,11 @@ void HelpPopup::build() {
     lv_obj_set_size(footer_, LV_SIZE_CONTENT, 12);
     lv_obj_align(footer_, LV_ALIGN_BOTTOM_LEFT, 12, -7);
 
+    note_ = lv_label_create(panel_);
+    lv_label_set_text(note_, "");
+    lv_obj_set_style_text_font(note_, footer_font ? footer_font : &lv_font_montserrat_10, 0);
+    lv_obj_align(note_, LV_ALIGN_BOTTOM_RIGHT, -12, -7);
+
     lv_subject_add_observer_obj(view_model_.dark_mode_subject(),
                                 theme_observer_cb,
                                 core_obj_,
@@ -134,7 +139,7 @@ void HelpPopup::build() {
     hide();
 }
 
-void HelpPopup::show(model::AppPage page) {
+void HelpPopup::show(model::AppPage page, const char* note) {
     if (!core_obj_) {
         build();
     }
@@ -142,6 +147,7 @@ void HelpPopup::show(model::AppPage page) {
         return;
     }
     update_rows(page);
+    lv_label_set_text(note_, note);
     apply_theme();
     lv_obj_move_foreground(core_obj_);
     lv_obj_remove_flag(core_obj_, LV_OBJ_FLAG_HIDDEN);
@@ -187,6 +193,7 @@ void HelpPopup::apply_theme() {
     lv_obj_set_style_bg_opa(page_badge_, LV_OPA_20, 0);
     lv_obj_set_style_text_color(page_badge_, colors.primary, 0);
     lv_obj_set_style_text_color(footer_, colors.text_disabled, 0);
+    lv_obj_set_style_text_color(note_, colors.text, 0);
     for (auto& row : rows_) {
         lv_obj_set_style_text_color(row.key, colors.primary, 0);
         lv_obj_set_style_text_color(row.action, colors.text, 0);
